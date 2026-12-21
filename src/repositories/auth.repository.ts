@@ -38,6 +38,7 @@ type OtpRow = RowDataPacket & {
   attempts: number;
   verified_at: Date | null;
   invalidated_at: Date | null;
+  created_at: Date;
 };
 
 const toRoleRecord = (row: RoleRow): RoleRecord => ({
@@ -70,6 +71,7 @@ const toOtpRecord = (row: OtpRow): OtpVerificationRecord => ({
   attempts: row.attempts,
   verifiedAt: row.verified_at,
   invalidatedAt: row.invalidated_at,
+  createdAt: row.created_at,
 });
 
 export const withTransaction = async <T>(
@@ -231,7 +233,7 @@ export const findLatestRegistrationOtpForUser = async (
   const lockClause = forUpdate ? ' FOR UPDATE' : '';
 
   const [rows] = await connection.query<OtpRow[]>(
-    `SELECT id, user_id, phone_number, otp_hash, purpose, expires_at, attempts, verified_at, invalidated_at
+    `SELECT id, user_id, phone_number, otp_hash, purpose, expires_at, attempts, verified_at, invalidated_at, created_at
      FROM otp_verifications
      WHERE user_id = ?
        AND phone_number = ?
@@ -246,6 +248,23 @@ export const findLatestRegistrationOtpForUser = async (
   }
 
   return toOtpRecord(rows[0]);
+};
+
+export const countRecentRegistrationOtpRequests = async (
+  userId: number,
+  since: Date,
+  connection: PoolConnection,
+): Promise<number> => {
+  const [rows] = await connection.query<Array<RowDataPacket & { total: number }>>(
+    `SELECT COUNT(*) AS total
+     FROM otp_verifications
+     WHERE user_id = ?
+       AND purpose = 'REGISTRATION'
+       AND created_at >= ?`,
+    [userId, since],
+  );
+
+  return Number(rows[0]?.total ?? 0);
 };
 
 export const markRegistrationOtpAttempt = async (

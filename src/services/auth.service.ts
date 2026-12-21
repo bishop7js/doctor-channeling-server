@@ -1,11 +1,13 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import type { SignOptions } from 'jsonwebtoken';
 
 import { env } from '../config/env';
 import { AppError } from '../errors/app-error';
 import {
   activateUserPhone,
   backfillPhoneVerificationForActiveUser,
+  countRecentRegistrationOtpRequests,
   createRegistrationOtp,
   createUser,
   findLoginUserByNormalizedUsername,
@@ -22,6 +24,8 @@ import type {
   LoginRequestBody,
   LoginResponseData,
   PublicRegistrationRole,
+  ResendRegistrationOtpRequestBody,
+  ResendRegistrationOtpResponseData,
   RegisterRequestBody,
   RegisterResponseData,
   VerifyRegistrationOtpRequestBody,
@@ -30,10 +34,11 @@ import type {
 import { OTP_EXPIRY_SECONDS, OTP_MAX_ATTEMPTS, createOtpHash, generateNumericOtp, isOtpHashMatch } from '../utils/otp';
 import {
   validateLoginPayload,
+  validateResendRegistrationOtpPayload,
   validateRegisterPayload,
   validateVerifyRegistrationOtpPayload,
 } from '../validation/auth.validation';
-import { developmentSmsService } from './sms/development-sms.service';
+import { getSmsService } from './sms/sms-service.factory';
 import type { SmsService } from './sms/sms.service';
 
 const getExpiryDate = (): Date => new Date(Date.now() + OTP_EXPIRY_SECONDS * 1000);
@@ -110,11 +115,18 @@ const issueRegistrationOtp = async (
   };
 };
 
+const OTP_RESEND_COOLDOWN_SECONDS = env.auth.otpResendCooldownSeconds;
+const OTP_RESEND_WINDOW_SECONDS = env.auth.otpResendWindowSeconds;
+const OTP_RESEND_MAX_PER_WINDOW = env.auth.otpResendMaxPerWindow;
+
 const generateAuthTokens = (params: {
   userId: number;
   username: string;
   role: PublicRegistrationRole;
 }): { accessToken: string; refreshToken: string } => {
+  const accessTokenExpiresIn = env.auth.accessTokenExpiresIn as SignOptions['expiresIn'];
+  const refreshTokenExpiresIn = env.auth.refreshTokenExpiresIn as SignOptions['expiresIn'];
+
   const accessToken = jwt.sign(
     {
       sub: String(params.userId),
@@ -124,7 +136,7 @@ const generateAuthTokens = (params: {
     },
     env.auth.jwtAccessTokenSecret,
     {
-      expiresIn: env.auth.accessTokenExpiresIn,
+      expiresIn: accessTokenExpiresIn,
     },
   );
 
@@ -136,7 +148,7 @@ const generateAuthTokens = (params: {
     },
     env.auth.jwtRefreshTokenSecret,
     {
-      expiresIn: env.auth.refreshTokenExpiresIn,
+      expiresIn: refreshTokenExpiresIn,
     },
   );
 
@@ -193,7 +205,7 @@ export const loginUser = async (payload: LoginRequestBody): Promise<LoginRespons
 
 export const registerUser = async (
   payload: RegisterRequestBody,
-  smsService: SmsService = developmentSmsService,
+  smsService: SmsService = getSmsService(),
 ): Promise<RegisterResponseData> => {
   const validated = validateRegisterPayload(payload);
   await assertRoleExistsForPublicRegistration(validated.role);
@@ -327,6 +339,66 @@ export const verifyRegistrationOtp = async (
   });
 };
 
+export const resendRegistrationOtp = async (
+  payload: ResendRegistrationOtpRequestBody,
+  smsService: SmsService = getSmsService(),
+): Promise<ResendRegistrationOtpResponseData> => {
+  const validated = validateResendRegistrationOtpPayload(payload);
+
+  return withTransaction(async (connection) => {
+    const user = await findUserByPhoneNumber(validated.phoneNumber, connection, true);
+
+    if (!user) {
+      throw new AppError(404, 'REGISTRATION_NOT_FOUND', 'No registration found for this phone number.');
+    }
+
+    if (user.status === 'ACTIVE') {
+      throw new AppError(409, 'ACCOUNT_ALREADY_ACTIVE', 'This account is already active. Please log in.');
+    }
+
+    if (user.status !== 'PENDING_VERIFICATION') {
+      throw new AppError(403, 'ACCOUNT_NOT_ELIGIBLE_FOR_OTP', 'This account is not eligible for OTP resend.');
+    }
+
+    const latestOtp = await findLatestRegistrationOtpForUser(user.id, validated.phoneNumber, connection, true);
+
+    if (latestOtp) {
+      const elapsedSeconds = Math.floor((Date.now() - latestOtp.createdAt.getTime()) / 1000);
+
+      if (elapsedSeconds < OTP_RESEND_COOLDOWN_SECONDS) {
+        const remaining = OTP_RESEND_COOLDOWN_SECONDS - elapsedSeconds;
+        throw new AppError(
+          429,
+          'OTP_RESEND_COOLDOWN',
+          `Please wait ${remaining} seconds before requesting another OTP.`,
+        );
+      }
+    }
+
+    const windowStart = new Date(Date.now() - OTP_RESEND_WINDOW_SECONDS * 1000);
+    const recentRequestCount = await countRecentRegistrationOtpRequests(user.id, windowStart, connection);
+
+    if (recentRequestCount >= OTP_RESEND_MAX_PER_WINDOW) {
+      throw new AppError(
+        429,
+        'OTP_RESEND_RATE_LIMITED',
+        'Too many OTP requests. Please try again later.',
+      );
+    }
+
+    const otpResult = await issueRegistrationOtp(user.id, validated.phoneNumber, smsService);
+
+    return {
+      userId: user.id,
+      phoneNumber: validated.phoneNumber,
+      status: 'PENDING_VERIFICATION',
+      otpExpiresInSeconds: otpResult.expiresInSeconds,
+      cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+      ...(env.auth.allowDevOtpResponse ? { devOtp: otpResult.otp } : {}),
+    };
+  });
+};
+
 export const regenerateRegistrationOtpForTesting = async (
   params: { userId: number; phoneNumber: string },
 ): Promise<{ otp: string; expiresInSeconds: number }> => {
@@ -334,5 +406,5 @@ export const regenerateRegistrationOtpForTesting = async (
     throw new AppError(403, 'DEV_OTP_DISABLED', 'Development OTP mode is disabled.');
   }
 
-  return issueRegistrationOtp(params.userId, params.phoneNumber, developmentSmsService);
+  return issueRegistrationOtp(params.userId, params.phoneNumber, getSmsService());
 };

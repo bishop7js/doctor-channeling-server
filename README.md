@@ -28,3 +28,20 @@ Initial Node.js + Express + TypeScript backend for PickDoctor.
 
 - `GET /api/v1/health`
 - `GET /api/v1/health/database`
+
+## Auth OTP Endpoints
+
+- `POST /api/v1/auth/register`
+- `POST /api/v1/auth/verify-registration-otp`
+- `POST /api/v1/auth/resend-registration-otp`
+
+## SMS Provider Setup (Twilio)
+
+Required env vars for real SMS mode:
+- `SMS_PROVIDER=twilio`
+- `SMS_TWILIO_ACCOUNT_SID`
+- `SMS_TWILIO_AUTH_TOKEN`
+- `SMS_TWILIO_FROM_NUMBER` or `SMS_TWILIO_MESSAGING_SERVICE_SID`
+
+Development-safe mode:
+- `SMS_PROVIDER=development`

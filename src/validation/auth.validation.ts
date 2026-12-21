@@ -4,6 +4,7 @@ import { AppError } from '../errors/app-error';
 import type {
   LoginRequestBody,
   PublicRegistrationRole,
+  ResendRegistrationOtpRequestBody,
   RegisterRequestBody,
   VerifyRegistrationOtpRequestBody,
 } from '../types/auth';
@@ -14,11 +15,31 @@ const OTP_PATTERN = /^\d{6}$/;
 
 export const normalizeUsername = (username: string): string => username.trim().toLowerCase();
 
-export const normalizePhoneNumberToE164 = (value: string): string => {
-  const parsed = parsePhoneNumberFromString(value);
+const isSriLankanMobile = (nationalNumber: string, numberType: string | undefined): boolean => {
+  if (numberType === 'MOBILE' || numberType === 'FIXED_LINE_OR_MOBILE') {
+    return true;
+  }
 
-  if (!parsed || !parsed.isValid()) {
-    throw new AppError(400, 'INVALID_PHONE_NUMBER', 'Phone number must be a valid E.164 value.');
+  // libphonenumber may return undefined type for some valid mobile ranges in LK metadata.
+  return /^7\d{8}$/.test(nationalNumber);
+};
+
+export const normalizePhoneNumberToE164 = (value: string): string => {
+  const cleanedInput = value.trim().replace(/[\s()-]/g, '');
+
+  const parsed = cleanedInput.startsWith('+')
+    ? parsePhoneNumberFromString(cleanedInput)
+    : parsePhoneNumberFromString(cleanedInput, 'LK');
+
+  const numberType = parsed?.getType();
+  const isMobileType = parsed ? isSriLankanMobile(parsed.nationalNumber, numberType) : false;
+
+  if (!parsed || !parsed.isValid() || parsed.country !== 'LK' || !isMobileType) {
+    throw new AppError(
+      400,
+      'INVALID_PHONE_NUMBER',
+      'Phone number must be a valid Sri Lankan mobile number (e.g. +94764554578 or 0764554578).',
+    );
   }
 
   return parsed.number;
@@ -100,5 +121,15 @@ export const validateLoginPayload = (payload: LoginRequestBody): { username: str
   return {
     username,
     password,
+  };
+};
+
+export const validateResendRegistrationOtpPayload = (
+  payload: ResendRegistrationOtpRequestBody,
+): { phoneNumber: string } => {
+  const phoneNumber = normalizePhoneNumberToE164(payload.phoneNumber ?? '');
+
+  return {
+    phoneNumber,
   };
 };

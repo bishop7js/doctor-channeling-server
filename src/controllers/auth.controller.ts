@@ -4,12 +4,14 @@ import type { ApiErrorResponse, ApiSuccessResponse } from '../types/api';
 import type {
   LoginRequestBody,
   LoginResponseData,
+  ResendRegistrationOtpRequestBody,
+  ResendRegistrationOtpResponseData,
   RegisterRequestBody,
   RegisterResponseData,
   VerifyRegistrationOtpRequestBody,
   VerifyRegistrationOtpResponseData,
 } from '../types/auth';
-import { loginUser, registerUser, verifyRegistrationOtp } from '../services/auth.service';
+import { loginUser, registerUser, resendRegistrationOtp, verifyRegistrationOtp } from '../services/auth.service';
 
 export const loginController = async (
   req: Request<unknown, unknown, LoginRequestBody>,
@@ -40,6 +42,18 @@ export const verifyRegistrationOtpController = async (
   res: Response<ApiSuccessResponse<VerifyRegistrationOtpResponseData> | ApiErrorResponse>,
 ): Promise<void> => {
   const data = await verifyRegistrationOtp(req.body);
+
+  res.status(200).json({
+    success: true,
+    data,
+  });
+};
+
+export const resendRegistrationOtpController = async (
+  req: Request<unknown, unknown, ResendRegistrationOtpRequestBody>,
+  res: Response<ApiSuccessResponse<ResendRegistrationOtpResponseData> | ApiErrorResponse>,
+): Promise<void> => {
+  const data = await resendRegistrationOtp(req.body);
 
   res.status(200).json({
     success: true,

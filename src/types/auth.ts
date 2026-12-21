@@ -23,6 +23,19 @@ export type LoginResponseData = {
   refreshToken: string;
 };
 
+export type ResendRegistrationOtpRequestBody = {
+  phoneNumber: string;
+};
+
+export type ResendRegistrationOtpResponseData = {
+  userId: number;
+  phoneNumber: string;
+  status: 'PENDING_VERIFICATION';
+  otpExpiresInSeconds: number;
+  cooldownSeconds: number;
+  devOtp?: string;
+};
+
 export type RegisterResponseData = {
   userId: number;
   username: string;
@@ -76,4 +89,5 @@ export type OtpVerificationRecord = {
   attempts: number;
   verifiedAt: Date | null;
   invalidatedAt: Date | null;
+  createdAt: Date;
 };
