@@ -19,6 +19,11 @@ const nodeEnv = process.env.NODE_ENV ?? 'development';
 const isProductionNodeEnv = nodeEnv === 'production';
 const otpHmacSecret = process.env.OTP_HMAC_SECRET ?? (isProductionNodeEnv ? '' : 'dev-otp-secret-change-me');
 const allowDevOtpResponse = parseBoolean(process.env.ALLOW_DEV_OTP_RESPONSE, !isProductionNodeEnv);
+const jwtAccessTokenSecret = process.env.JWT_ACCESS_TOKEN_SECRET ?? (isProductionNodeEnv ? '' : 'dev-access-secret-change-me');
+const jwtRefreshTokenSecret =
+  process.env.JWT_REFRESH_TOKEN_SECRET ?? (isProductionNodeEnv ? '' : 'dev-refresh-secret-change-me');
+const accessTokenExpiresIn = process.env.JWT_ACCESS_TOKEN_EXPIRES_IN ?? '15m';
+const refreshTokenExpiresIn = process.env.JWT_REFRESH_TOKEN_EXPIRES_IN ?? '30d';
 
 if (isProductionNodeEnv && allowDevOtpResponse) {
   throw new Error('ALLOW_DEV_OTP_RESPONSE must be false in production.');
@@ -26,6 +31,14 @@ if (isProductionNodeEnv && allowDevOtpResponse) {
 
 if (!otpHmacSecret) {
   throw new Error('OTP_HMAC_SECRET is required.');
+}
+
+if (!jwtAccessTokenSecret) {
+  throw new Error('JWT_ACCESS_TOKEN_SECRET is required.');
+}
+
+if (!jwtRefreshTokenSecret) {
+  throw new Error('JWT_REFRESH_TOKEN_SECRET is required.');
 }
 
 export const env = {
@@ -38,6 +51,10 @@ export const env = {
     otpHmacSecret,
     allowDevOtpResponse,
     passwordHashRounds: parseNumber(process.env.PASSWORD_HASH_ROUNDS, 12),
+    jwtAccessTokenSecret,
+    jwtRefreshTokenSecret,
+    accessTokenExpiresIn,
+    refreshTokenExpiresIn,
   },
   db: {
     host: process.env.DB_HOST ?? '127.0.0.1',

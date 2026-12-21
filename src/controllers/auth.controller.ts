@@ -2,12 +2,26 @@ import { Request, Response } from 'express';
 
 import type { ApiErrorResponse, ApiSuccessResponse } from '../types/api';
 import type {
+  LoginRequestBody,
+  LoginResponseData,
   RegisterRequestBody,
   RegisterResponseData,
   VerifyRegistrationOtpRequestBody,
   VerifyRegistrationOtpResponseData,
 } from '../types/auth';
-import { registerUser, verifyRegistrationOtp } from '../services/auth.service';
+import { loginUser, registerUser, verifyRegistrationOtp } from '../services/auth.service';
+
+export const loginController = async (
+  req: Request<unknown, unknown, LoginRequestBody>,
+  res: Response<ApiSuccessResponse<LoginResponseData> | ApiErrorResponse>,
+): Promise<void> => {
+  const data = await loginUser(req.body);
+
+  res.status(200).json({
+    success: true,
+    data,
+  });
+};
 
 export const registerController = async (
   req: Request<unknown, unknown, RegisterRequestBody>,

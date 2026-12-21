@@ -1,7 +1,12 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 
 import { AppError } from '../errors/app-error';
-import type { PublicRegistrationRole, RegisterRequestBody, VerifyRegistrationOtpRequestBody } from '../types/auth';
+import type {
+  LoginRequestBody,
+  PublicRegistrationRole,
+  RegisterRequestBody,
+  VerifyRegistrationOtpRequestBody,
+} from '../types/auth';
 import { PUBLIC_REGISTRATION_ROLES } from '../types/auth';
 
 const USERNAME_PATTERN = /^[a-z0-9._]{3,30}$/;
@@ -77,5 +82,23 @@ export const validateVerifyRegistrationOtpPayload = (
   return {
     phoneNumber,
     otp,
+  };
+};
+
+export const validateLoginPayload = (payload: LoginRequestBody): { username: string; password: string } => {
+  const username = normalizeUsername(payload.username ?? '');
+  const password = payload.password ?? '';
+
+  if (!USERNAME_PATTERN.test(username)) {
+    throw new AppError(400, 'INVALID_CREDENTIALS', 'Invalid username or password.');
+  }
+
+  if (password.length < 8 || password.length > 72) {
+    throw new AppError(400, 'INVALID_CREDENTIALS', 'Invalid username or password.');
+  }
+
+  return {
+    username,
+    password,
   };
 };

@@ -1,11 +1,14 @@
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 
 import { env } from '../config/env';
 import { AppError } from '../errors/app-error';
 import {
   activateUserPhone,
+  backfillPhoneVerificationForActiveUser,
   createRegistrationOtp,
   createUser,
+  findLoginUserByNormalizedUsername,
   findLatestRegistrationOtpForUser,
   findRoleByName,
   findUserByNormalizedUsername,
@@ -16,6 +19,8 @@ import {
   withTransaction,
 } from '../repositories/auth.repository';
 import type {
+  LoginRequestBody,
+  LoginResponseData,
   PublicRegistrationRole,
   RegisterRequestBody,
   RegisterResponseData,
@@ -23,7 +28,11 @@ import type {
   VerifyRegistrationOtpResponseData,
 } from '../types/auth';
 import { OTP_EXPIRY_SECONDS, OTP_MAX_ATTEMPTS, createOtpHash, generateNumericOtp, isOtpHashMatch } from '../utils/otp';
-import { validateRegisterPayload, validateVerifyRegistrationOtpPayload } from '../validation/auth.validation';
+import {
+  validateLoginPayload,
+  validateRegisterPayload,
+  validateVerifyRegistrationOtpPayload,
+} from '../validation/auth.validation';
 import { developmentSmsService } from './sms/development-sms.service';
 import type { SmsService } from './sms/sms.service';
 
@@ -99,6 +108,87 @@ const issueRegistrationOtp = async (
     otp,
     expiresInSeconds: OTP_EXPIRY_SECONDS,
   };
+};
+
+const generateAuthTokens = (params: {
+  userId: number;
+  username: string;
+  role: PublicRegistrationRole;
+}): { accessToken: string; refreshToken: string } => {
+  const accessToken = jwt.sign(
+    {
+      sub: String(params.userId),
+      username: params.username,
+      role: params.role,
+      type: 'access',
+    },
+    env.auth.jwtAccessTokenSecret,
+    {
+      expiresIn: env.auth.accessTokenExpiresIn,
+    },
+  );
+
+  const refreshToken = jwt.sign(
+    {
+      sub: String(params.userId),
+      role: params.role,
+      type: 'refresh',
+    },
+    env.auth.jwtRefreshTokenSecret,
+    {
+      expiresIn: env.auth.refreshTokenExpiresIn,
+    },
+  );
+
+  return {
+    accessToken,
+    refreshToken,
+  };
+};
+
+export const loginUser = async (payload: LoginRequestBody): Promise<LoginResponseData> => {
+  const validated = validateLoginPayload(payload);
+
+  return withTransaction(async (connection) => {
+    const user = await findLoginUserByNormalizedUsername(validated.username, connection);
+
+    if (!user) {
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid username or password.');
+    }
+
+    const isPasswordValid = await bcrypt.compare(validated.password, user.passwordHash);
+
+    if (!isPasswordValid) {
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid username or password.');
+    }
+
+    if (user.status !== 'ACTIVE') {
+      throw new AppError(403, 'ACCOUNT_NOT_ACTIVE', 'Account is not active. Complete verification first.');
+    }
+
+    if (!user.phoneVerifiedAt) {
+      await backfillPhoneVerificationForActiveUser(user.id, connection);
+    }
+
+    if (user.roleName !== 'PATIENT' && user.roleName !== 'DOCTOR') {
+      throw new AppError(403, 'ROLE_NOT_ALLOWED', 'This role is not allowed for mobile login.');
+    }
+
+    const tokens = generateAuthTokens({
+      userId: user.id,
+      username: user.username,
+      role: user.roleName,
+    });
+
+    return {
+      userId: user.id,
+      username: user.username,
+      role: user.roleName,
+      status: user.status,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+    };
+  });
 };
 
 export const registerUser = async (

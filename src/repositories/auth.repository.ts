@@ -1,7 +1,13 @@
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 
 import { getDbPool } from '../config/database';
-import type { OtpVerificationRecord, PublicRegistrationRole, RoleRecord, UserRecord } from '../types/auth';
+import type {
+  LoginUserRecord,
+  OtpVerificationRecord,
+  PublicRegistrationRole,
+  RoleRecord,
+  UserRecord,
+} from '../types/auth';
 
 type RoleRow = RowDataPacket & {
   id: number;
@@ -16,6 +22,10 @@ type UserRow = RowDataPacket & {
   phone_number: string;
   phone_verified_at: Date | null;
   status: 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED';
+};
+
+type LoginUserRow = UserRow & {
+  role_name: string;
 };
 
 type OtpRow = RowDataPacket & {
@@ -43,6 +53,11 @@ const toUserRecord = (row: UserRow): UserRecord => ({
   phoneNumber: row.phone_number,
   phoneVerifiedAt: row.phone_verified_at,
   status: row.status,
+});
+
+const toLoginUserRecord = (row: LoginUserRow): LoginUserRecord => ({
+  ...toUserRecord(row),
+  roleName: row.role_name,
 });
 
 const toOtpRecord = (row: OtpRow): OtpVerificationRecord => ({
@@ -111,6 +126,26 @@ export const findUserByNormalizedUsername = async (
   }
 
   return toUserRecord(rows[0]);
+};
+
+export const findLoginUserByNormalizedUsername = async (
+  username: string,
+  connection: PoolConnection,
+): Promise<LoginUserRecord | null> => {
+  const [rows] = await connection.query<LoginUserRow[]>(
+    `SELECT u.id, u.role_id, u.username, u.password_hash, u.phone_number, u.phone_verified_at, u.status, r.name AS role_name
+     FROM users u
+     INNER JOIN roles r ON r.id = u.role_id
+     WHERE LOWER(u.username) = LOWER(?)
+     LIMIT 1`,
+    [username],
+  );
+
+  if (!rows.length) {
+    return null;
+  }
+
+  return toLoginUserRecord(rows[0]);
 };
 
 export const findUserByPhoneNumber = async (
@@ -253,6 +288,19 @@ export const activateUserPhone = async (
      SET phone_verified_at = COALESCE(phone_verified_at, NOW()),
          status = 'ACTIVE'
      WHERE id = ?`,
+    [userId],
+  );
+};
+
+export const backfillPhoneVerificationForActiveUser = async (
+  userId: number,
+  connection: PoolConnection,
+): Promise<void> => {
+  await connection.execute<ResultSetHeader>(
+    `UPDATE users
+     SET phone_verified_at = COALESCE(phone_verified_at, NOW())
+     WHERE id = ?
+       AND status = 'ACTIVE'`,
     [userId],
   );
 };

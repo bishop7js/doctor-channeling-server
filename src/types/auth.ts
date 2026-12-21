@@ -9,6 +9,20 @@ export type RegisterRequestBody = {
   role: string;
 };
 
+export type LoginRequestBody = {
+  username: string;
+  password: string;
+};
+
+export type LoginResponseData = {
+  userId: number;
+  username: string;
+  role: PublicRegistrationRole;
+  status: UserStatus;
+  accessToken: string;
+  refreshToken: string;
+};
+
 export type RegisterResponseData = {
   userId: number;
   username: string;
@@ -43,7 +57,13 @@ export type UserRecord = {
   passwordHash: string;
   phoneNumber: string;
   phoneVerifiedAt: Date | null;
-  status: 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED';
+  status: UserStatus;
+};
+
+export type UserStatus = 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED';
+
+export type LoginUserRecord = UserRecord & {
+  roleName: string;
 };
 
 export type OtpVerificationRecord = {
