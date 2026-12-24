@@ -8,6 +8,7 @@ import {
   activateUserPhone,
   backfillPhoneVerificationForActiveUser,
   countRecentRegistrationOtpRequests,
+  createDoctorProfile,
   createRegistrationOtp,
   createUser,
   findLoginUserByNormalizedUsername,
@@ -234,7 +235,7 @@ export const registerUser = async (
 
       const passwordHash = await bcrypt.hash(validated.password, env.auth.passwordHashRounds);
 
-      return createUser(
+      const newUserId = await createUser(
         {
           roleId: role.id,
           username: validated.username,
@@ -244,6 +245,18 @@ export const registerUser = async (
         },
         connection,
       );
+
+      if (validated.role === 'DOCTOR' && validated.doctorProfile) {
+        await createDoctorProfile(
+          {
+            userId: newUserId,
+            doctorProfile: validated.doctorProfile,
+          },
+          connection,
+        );
+      }
+
+      return newUserId;
     });
   } catch (error) {
     if (isDuplicateEntryError(error)) {

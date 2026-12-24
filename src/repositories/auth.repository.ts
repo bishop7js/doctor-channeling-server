@@ -2,6 +2,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 
 import { getDbPool } from '../config/database';
 import type {
+  DoctorProfilePayload,
   LoginUserRecord,
   OtpVerificationRecord,
   PublicRegistrationRole,
@@ -186,6 +187,27 @@ export const createUser = async (
     `INSERT INTO users (role_id, username, password_hash, phone_number, status)
      VALUES (?, ?, ?, ?, ?)`,
     [params.roleId, params.username, params.passwordHash, params.phoneNumber, params.status],
+  );
+
+  return result.insertId;
+};
+
+export const createDoctorProfile = async (
+  params: {
+    userId: number;
+    doctorProfile: DoctorProfilePayload;
+  },
+  connection: PoolConnection,
+): Promise<number> => {
+  const [result] = await connection.execute<ResultSetHeader>(
+    `INSERT INTO doctor_profiles (user_id, experience_years, qualifications, home_visit_available)
+     VALUES (?, ?, ?, ?)`,
+    [
+      params.userId,
+      params.doctorProfile.experienceYears,
+      params.doctorProfile.qualifications,
+      params.doctorProfile.homeVisitAvailable ? 1 : 0,
+    ],
   );
 
   return result.insertId;

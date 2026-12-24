@@ -7,6 +7,11 @@ export type RegisterRequestBody = {
   phoneNumber: string;
   password: string;
   role: string;
+  doctorProfile?: {
+    experienceYears?: number;
+    qualifications?: string;
+    homeVisitAvailable?: boolean;
+  };
 };
 
 export type LoginRequestBody = {
@@ -71,6 +76,20 @@ export type UserRecord = {
   phoneNumber: string;
   phoneVerifiedAt: Date | null;
   status: UserStatus;
+};
+
+export type DoctorProfilePayload = {
+  experienceYears: number;
+  qualifications: string;
+  homeVisitAvailable: boolean;
+};
+
+export type DoctorProfileRecord = {
+  id: number;
+  userId: number;
+  experienceYears: number;
+  qualifications: string;
+  homeVisitAvailable: boolean;
 };
 
 export type UserStatus = 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED';

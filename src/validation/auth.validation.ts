@@ -2,6 +2,7 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js';
 
 import { AppError } from '../errors/app-error';
 import type {
+  DoctorProfilePayload,
   LoginRequestBody,
   PublicRegistrationRole,
   ResendRegistrationOtpRequestBody,
@@ -12,6 +13,9 @@ import { PUBLIC_REGISTRATION_ROLES } from '../types/auth';
 
 const USERNAME_PATTERN = /^[a-z0-9._]{3,30}$/;
 const OTP_PATTERN = /^\d{6}$/;
+const DOCTOR_QUALIFICATIONS_MIN_LENGTH = 2;
+const DOCTOR_QUALIFICATIONS_MAX_LENGTH = 500;
+const MAX_EXPERIENCE_YEARS = 80;
 
 export const normalizeUsername = (username: string): string => username.trim().toLowerCase();
 
@@ -64,6 +68,7 @@ export const validateRegisterPayload = (payload: RegisterRequestBody): {
   phoneNumber: string;
   password: string;
   role: PublicRegistrationRole;
+  doctorProfile?: DoctorProfilePayload;
 } => {
   const username = normalizeUsername(payload.username ?? '');
   const phoneNumber = normalizePhoneNumberToE164(payload.phoneNumber ?? '');
@@ -82,11 +87,58 @@ export const validateRegisterPayload = (payload: RegisterRequestBody): {
     throw new AppError(400, 'INVALID_PASSWORD', 'Password must be between 8 and 72 characters.');
   }
 
+  const rawDoctorProfile = payload.doctorProfile;
+  let doctorProfile: DoctorProfilePayload | undefined;
+
+  if (role === 'DOCTOR') {
+    if (!rawDoctorProfile || typeof rawDoctorProfile !== 'object') {
+      throw new AppError(400, 'DOCTOR_PROFILE_REQUIRED', 'Doctor profile details are required for DOCTOR registration.');
+    }
+
+    const qualifications = String(rawDoctorProfile.qualifications ?? '').trim();
+    const experienceYears = rawDoctorProfile.experienceYears;
+    const homeVisitAvailable = rawDoctorProfile.homeVisitAvailable;
+
+    if (!Number.isInteger(experienceYears) || Number(experienceYears) < 0 || Number(experienceYears) > MAX_EXPERIENCE_YEARS) {
+      throw new AppError(
+        400,
+        'INVALID_EXPERIENCE_YEARS',
+        `Experience years must be a non-negative integer up to ${MAX_EXPERIENCE_YEARS}.`,
+      );
+    }
+
+    if (
+      qualifications.length < DOCTOR_QUALIFICATIONS_MIN_LENGTH ||
+      qualifications.length > DOCTOR_QUALIFICATIONS_MAX_LENGTH
+    ) {
+      throw new AppError(
+        400,
+        'INVALID_QUALIFICATIONS',
+        `Qualifications must be between ${DOCTOR_QUALIFICATIONS_MIN_LENGTH} and ${DOCTOR_QUALIFICATIONS_MAX_LENGTH} characters.`,
+      );
+    }
+
+    if (typeof homeVisitAvailable !== 'boolean') {
+      throw new AppError(400, 'INVALID_HOME_VISIT_AVAILABLE', 'Home visit availability must be a boolean value.');
+    }
+
+    doctorProfile = {
+      experienceYears: Number(experienceYears),
+      qualifications,
+      homeVisitAvailable,
+    };
+  }
+
+  if (role === 'PATIENT' && rawDoctorProfile !== undefined) {
+    throw new AppError(400, 'DOCTOR_PROFILE_NOT_ALLOWED', 'Doctor profile details are only allowed for DOCTOR registration.');
+  }
+
   return {
     username,
     phoneNumber,
     password,
     role,
+    doctorProfile,
   };
 };
 
